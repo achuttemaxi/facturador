@@ -157,6 +157,9 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
 #cargando { background:rgba(242,242,247,.6); color:var(--txt2); }
 #cliFlecha { font-size:0; transition:transform .2s; } #cliFlecha::after { content:'›'; font-size:26px; color:#c7c7cc; font-weight:400; } #cliFlecha.abierto { transform:rotate(90deg); }
 
+#cuentas { display:flex; gap:6px; overflow-x:auto; margin:10px -20px 0; padding:0 20px 4px; scrollbar-width:none; }
+#cuentas button { flex:none; width:auto; border:none; border-radius:999px; padding:6px 12px; font:500 14px -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; background:rgba(118,118,128,.12); color:#1c1c1e; }
+#cuentas button.on { background:#1c1c1e; color:#fff; }
 /* Variante grafito */
 :root { --azul:#1c1c1e; } .seg button.on{} nav button.on{color:#1c1c1e;} main > section#tab-facturar > .card:last-child .btn { background:#1c1c1e; }
 
@@ -176,12 +179,14 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     <label>Nombre de este teléfono</label>
     <input id="vNombre" maxlength="40">
     <button id="pinBtn" class="btn">Vincular</button>
+    <button id="vCancelar" type="button" class="btn sec oculto">Cancelar</button>
     <div id="pinMsg" style="margin-top:12px; color:#d70015; font-size:14px; white-space:pre-wrap"></div>
   </div>
 </div>
 <header>
   <h1 id="tituloEmisor">Facturador</h1>
   <div class="sub" id="subEmisor">Cargando…</div>
+  <div id="cuentas"></div>
   <nav>
     <button data-tab="facturar" class="on">Facturar</button>
     <button data-tab="cobros">Cobros MP <span id="badgeMp"></span></button>
@@ -304,7 +309,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     </div>
     <div id="resEmitidas"></div>
     <div class="card lista" id="listaEmitidas"></div>
-    <div style="text-align:center; margin:8px 0 24px"><button type="button" id="btnDesvincular" style="background:none;border:none;color:rgba(60,60,67,.6);font-size:14px;width:auto">Desvincular este teléfono</button></div>
+    <div style="text-align:center; margin:8px 0 24px"><button type="button" id="btnDesvincular" style="background:none;border:none;color:rgba(60,60,67,.6);font-size:14px;width:auto">Desvincular este facturador del teléfono</button></div>
   </section>
 
   <!-- ===================== CONFIG ===================== -->
@@ -405,8 +410,27 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- conexión con el facturador (app del celular) ----------
-  var CFG = {};
-  try { CFG = JSON.parse(localStorage.getItem('facturador_app') || '{}') || {}; } catch (e) {}
+  // Varios facturadores en el mismo teléfono: CUENTAS = [{ url, llave, nombre }], ACTUAL = índice
+  var CUENTAS = [], ACTUAL = 0;
+  try {
+    var g = JSON.parse(localStorage.getItem('facturador_app') || '{}') || {};
+    if (g.url && g.llave) g = { cuentas: [{ url: g.url, llave: g.llave, nombre: g.nombre || '' }], actual: 0 }; // formato anterior
+    CUENTAS = g.cuentas || []; ACTUAL = Math.min(Number(g.actual) || 0, Math.max(0, CUENTAS.length - 1));
+  } catch (e) {}
+  var CFG = CUENTAS[ACTUAL] || {};
+  function guardarCuentas() { try { localStorage.setItem('facturador_app', JSON.stringify({ cuentas: CUENTAS, actual: ACTUAL })); } catch (e) {} }
+  /** Clave de memoria propia de cada facturador (así no se mezclan los datos de uno con otro). */
+  function K(k) { var m = String(CFG.url || '').match(/\/s\/([\w-]+)\//); return k + (m ? '@' + m[1].slice(-10) : ''); }
+  function cambiarCuenta(i) { ACTUAL = i; guardarCuentas(); location.reload(); }
+  function pintarCuentas() {
+    var el = $('cuentas'); if (!el) return;
+    el.innerHTML = CUENTAS.map(function (c, i) {
+      return '<button type="button" data-c="' + i + '" class="' + (i === ACTUAL ? 'on' : '') + '">' + esc(c.nombre || ('Facturador ' + (i + 1))) + '</button>';
+    }).join('') + '<button type="button" data-c="+" title="Agregar otro facturador">＋</button>';
+    el.querySelectorAll('button').forEach(function (b) {
+      b.onclick = function () { if (b.dataset.c === '+') pedirPin('', true); else if (Number(b.dataset.c) !== ACTUAL) cambiarCuenta(Number(b.dataset.c)); };
+    });
+  }
   function postJson(url, cuerpo) {
     var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 90000);
     return fetch(url, { method: 'POST', body: JSON.stringify(cuerpo), redirect: 'follow', signal: ctl ? ctl.signal : undefined })
@@ -443,12 +467,14 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     var u = navigator.userAgent;
     return (/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'PC Windows' : 'Teléfono');
   }
-  function pedirPin(msg) {
+  function pedirPin(msg, agregar) {
     $('pantallaPin').style.display = 'flex';
+    $('vCancelar').classList.toggle('oculto', !CUENTAS.length || (!agregar && !CFG.llave));
+    if (agregar) { $('vUrl').value = ''; $('pinInput').value = ''; $('vNombre').value = ''; }
     var h = (location.hash.match(/[#&]u=([^&]+)/) || [])[1];
-    if (!$('vUrl').value) $('vUrl').value = h ? decodeURIComponent(h) : (CFG.url || '');
+    if (!$('vUrl').value) $('vUrl').value = h ? decodeURIComponent(h) : (agregar ? '' : (CFG.url || ''));
     if (!$('vNombre').value) $('vNombre').value = nombreEquipo();
-    $('pinMsg').textContent = msg || (CFG.llave ? 'Este teléfono fue desvinculado. Generá un código nuevo en la planilla.' : '');
+    $('pinMsg').textContent = msg || (CFG.llave && !agregar ? 'Este teléfono fue desvinculado de ' + (CFG.nombre || 'este facturador') + '. Generá un código nuevo en la planilla.' : '');
     setTimeout(function () { ($('vUrl').value ? $('pinInput') : $('vUrl')).focus(); }, 100);
   }
   function entrarConPin() {
@@ -457,19 +483,20 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     if (cod.replace(/[^A-Za-z0-9]/g, '').length !== 8) { $('pinMsg').textContent = 'El código tiene 8 letras y números (ej. ABCD-EFGH).'; return; }
     $('pinBtn').disabled = true; $('pinBtn').textContent = 'Vinculando…'; $('pinMsg').textContent = '';
     postJson(url, { vincular: cod, nombre: $('vNombre').value.trim() || nombreEquipo() }).then(function (r) {
-      CFG = { url: url, llave: r.llave, nombre: r.fantasia || r.razonSocial || '' };
-      try { localStorage.setItem('facturador_app', JSON.stringify(CFG)); localStorage.removeItem('facturador_estado_v1'); localStorage.removeItem('facturador_resumen_v1'); } catch (e) {}
+      var nueva = { url: url, llave: r.llave, nombre: r.fantasia || r.razonSocial || '' };
+      var i = CUENTAS.map(function (c) { return c.url; }).indexOf(url);
+      if (i >= 0) CUENTAS[i] = nueva; else { CUENTAS.push(nueva); i = CUENTAS.length - 1; }
+      ACTUAL = i; guardarCuentas();
       if (location.hash) history.replaceState(null, '', location.pathname);
-      $('pinBtn').disabled = false; $('pinBtn').textContent = 'Vincular'; $('pinInput').value = ''; $('pantallaPin').style.display = 'none';
-      toast('✔ Teléfono vinculado');
-      iniciar();
+      location.reload();
     }, function (e) {
       $('pinBtn').disabled = false; $('pinBtn').textContent = 'Vincular'; $('pinMsg').textContent = e.message || String(e);
     });
   }
   function desvincular() {
-    if (!confirm('¿Desvincular este teléfono? Para volver a usar la app vas a necesitar un código nuevo de la planilla.')) return;
-    try { ['facturador_app', 'facturador_estado_v1', 'facturador_resumen_v1', 'facturador_pv', 'facturador_mp_pv'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
+    if (!confirm('¿Desvincular este teléfono de ' + (CFG.nombre || 'este facturador') + '? Para volver a usarlo vas a necesitar un código nuevo de la planilla.')) return;
+    try { ['facturador_estado_v1', 'facturador_resumen_v1', 'facturador_pv', 'facturador_mp_pv'].forEach(function (k) { localStorage.removeItem(K(k)); }); } catch (e) {}
+    CUENTAS.splice(ACTUAL, 1); ACTUAL = 0; guardarCuentas();
     location.reload();
   }
 
@@ -509,7 +536,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   // 2) Si no, se muestra al instante lo último guardado en este teléfono y se actualiza de fondo.
   $('fechaCbte').value = hoyIso();
   var INICIAL = null;
-  var CLAVE_MEMORIA = 'facturador_estado_v1';
+  var CLAVE_MEMORIA = K('facturador_estado_v1');
   function guardarMemoria(e) { try { localStorage.setItem(CLAVE_MEMORIA, JSON.stringify(e)); } catch (x) {} }
   function leerMemoria() { try { return JSON.parse(localStorage.getItem(CLAVE_MEMORIA) || 'null'); } catch (x) { return null; } }
   function arrancarCon(e) {
@@ -627,7 +654,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   }
   function pintarActividades() {
     var l = actividades(), sel = $('actividad'), previo = sel.value;
-    var recordado = ''; try { recordado = localStorage.getItem('facturador_pv') || ''; } catch (e) {}
+    var recordado = ''; try { recordado = localStorage.getItem(K('facturador_pv')) || ''; } catch (e) {}
     sel.innerHTML = l.map(function (a) { return '<option value="' + a.pv + '">' + esc(a.nombre || 'Actividad') + ' (PV ' + a.pv + ')</option>'; }).join('');
     var elegido = [previo, recordado].filter(function (v) { return v && sel.querySelector('option[value="' + v + '"]'); })[0];
     if (elegido) sel.value = elegido;
@@ -678,7 +705,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   }
   /** Al cambiar de actividad: concepto y artículo por defecto de esa actividad. */
   $('actividad').onchange = function () {
-    try { localStorage.setItem('facturador_pv', $('actividad').value); } catch (e) {}
+    try { localStorage.setItem(K('facturador_pv'), $('actividad').value); } catch (e) {}
     marcarActividad();
     var a = actividadActual(); if (!a) return;
     $('concepto').value = String(a.concepto || 1); $('concepto').onchange();
@@ -1082,13 +1109,13 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     if (guardado) pintarResumen(guardado); else $('rmTotal').style.opacity = .35; // lo guardado aparece al instante
     run().withSuccessHandler(function (r) {
       RM_MEMORIA[r.anio + '-' + r.mes] = r;
-      try { localStorage.setItem('facturador_resumen_v1', JSON.stringify(RM_MEMORIA)); } catch (e) {}
+      try { localStorage.setItem(K('facturador_resumen_v1'), JSON.stringify(RM_MEMORIA)); } catch (e) {}
       pintarResumen(r);
     }).withFailureHandler(function (e) { $('rmTotal').style.opacity = 1; if (!guardado) $('rmSub').textContent = e.message; })
       .resumenFacturacion(RM.anio, RM.mes);
   }
   var RM_MEMORIA = {};
-  try { RM_MEMORIA = JSON.parse(localStorage.getItem('facturador_resumen_v1') || '{}') || {}; } catch (e) {}
+  try { RM_MEMORIA = JSON.parse(localStorage.getItem(K('facturador_resumen_v1')) || '{}') || {}; } catch (e) {}
   function pintarResumen(r) {
     if (!RM || r.anio !== RM.anio || r.mes !== RM.mes) return;
     $('rmTotal').style.opacity = 1;
@@ -1326,7 +1353,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     $('badgeMp').innerHTML = n ? '<b>' + n + '</b>' : '';
   }
   var MP_PANEL = null, MP_ULT_PV = '';
-  try { MP_ULT_PV = localStorage.getItem('facturador_mp_pv') || ''; } catch (e) {}
+  try { MP_ULT_PV = localStorage.getItem(K('facturador_mp_pv')) || ''; } catch (e) {}
   function actividadPorPv(pv) { return actividades().filter(function (a) { return a.pv === Number(pv); })[0]; }
   /** Panel para elegir actividad y cliente antes de facturar un cobro. */
   function panelCobro(x) {
@@ -1367,7 +1394,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
       if (!v) { toast('Elegí el cliente'); return; }
       var cliente = v === 'CF' ? 'CF' : v === 'PAG' ? null : ESTADO.clientes[Number(v)];
       var pv = selAct ? selAct.value : null;
-      if (pv) { MP_ULT_PV = pv; try { localStorage.setItem('facturador_mp_pv', pv); } catch (e) {} }
+      if (pv) { MP_ULT_PV = pv; try { localStorage.setItem(K('facturador_mp_pv'), pv); } catch (e) {} }
       MP_PANEL = null;
       mpFacturar(id, { ptoVta: pv ? Number(pv) : null, cliente: cliente });
     };
@@ -1453,6 +1480,8 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   setClase('F');
   $('pinBtn').onclick = entrarConPin;
   $('btnDesvincular').onclick = desvincular;
+  $('vCancelar').onclick = function () { $('pantallaPin').style.display = 'none'; $('pinMsg').textContent = ''; };
+  pintarCuentas();
   if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); }); }
   $('pinInput').onkeydown = function (e) { if (e.key === 'Enter') entrarConPin(); };
   $('pinInput').oninput = function () { var v = this.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8); this.value = v.length > 4 ? v.slice(0, 4) + '-' + v.slice(4) : v; };

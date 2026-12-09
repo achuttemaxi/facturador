@@ -1,6 +1,6 @@
 // Facturador: guarda la app en el teléfono para que abra al instante.
 // Solo guarda los archivos de la app (nunca datos ni pedidos al facturador).
-const CACHE = 'facturador-v1';
+const CACHE = 'facturador-v2';
 const ARCHIVOS = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)));
