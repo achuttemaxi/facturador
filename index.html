@@ -199,6 +199,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   <!-- ===================== FACTURAR ===================== -->
   <section id="tab-facturar">
     <div id="resultado"></div>
+    <div class="card lista oculto" id="alqPend"></div>
 
     <div class="card oculto" id="bloqueActividad">
       <h2>Actividad</h2>
@@ -539,7 +540,28 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   var CLAVE_MEMORIA = K('facturador_estado_v1');
   function guardarMemoria(e) { try { localStorage.setItem(CLAVE_MEMORIA, JSON.stringify(e)); } catch (x) {} }
   function leerMemoria() { try { return JSON.parse(localStorage.getItem(CLAVE_MEMORIA) || 'null'); } catch (x) { return null; } }
+  var ALQ = [];
+  function cargarAlquileres() {
+    llamar('alquileresPendientes', []).then(function (r) { ALQ = (r && r.items) || []; pintarAlquileres(r && r.mes); }, function () {});
+  }
+  function pintarAlquileres(mes) {
+    var el = $('alqPend');
+    el.classList.toggle('oculto', !ALQ.length);
+    if (!ALQ.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<h2>Alquileres para facturar' + (mes ? ' · ' + esc(mes) : '') + '</h2>' + ALQ.map(function (a, i) {
+      return '<div class="e"><div class="t"><span>' + esc(a.nombre) + '</span><span>' + (a.importe ? money(a.importe) : 'Falta importe') + '</span></div>' +
+        '<div class="s">' + esc(a.inmueble) + ' · ' + esc(a.periodo) + ' · vence ' + esc(a.vto.split('-').reverse().join('/')) + '</div>' +
+        '<button type="button" data-alq="' + i + '">Preparar factura ›</button></div>';
+    }).join('');
+    el.querySelectorAll('[data-alq]').forEach(function (b) {
+      b.onclick = function () {
+        var a = ALQ[Number(b.dataset.alq)];
+        desdeHonorarios({ alq: '1', pv: a.pv, cuit: a.cuit, nombre: a.nombre, importe: a.importe, concepto: a.concepto, leyenda: a.leyenda, desde: a.desde, hasta: a.hasta, vto: a.vto, ref: a.ref });
+      };
+    });
+  }
   function arrancarCon(e) {
+    if (!ALQ.length) setTimeout(cargarAlquileres, 300);
     if (e.resumen) RM_MEMORIA[e.resumen.anio + '-' + e.resumen.mes] = e.resumen;
     ESTADO = e; pintarTodo();
     if (!e.config.configurado) $('resultado').innerHTML = '<div class="card err">El facturador todavía no está configurado. Configuralo desde la planilla.</div>';
@@ -998,7 +1020,8 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
         ponerLeyenda();
         limpiarCliente(); setClase('F', esRI() ? LETRA_SEL : null);
         pintarItems(); actualizar(); window.scrollTo(0, 0);
-        if (hon) { mostrarResultado(r, $('resultado')); $('resultado').insertAdjacentHTML('beforeend', '<div class="card">Listo. ' + (hon.alq ? 'En el Panel de alquileres la factura queda emitida sola (tocá ↻ si ya lo tenías abierto).' : 'En Hoy en el estudio el cobro va a figurar como facturado (tocá Actualizar en la solapa Honorarios).') + '</div>'); }
+        if (hon && hon.alq) cargarAlquileres();
+        if (hon) { mostrarResultado(r, $('resultado')); $('resultado').insertAdjacentHTML('beforeend', '<div class="card">Listo. ' + (hon.alq ? 'En el Panel de alquileres la factura figura como emitida (tocá ↻ si lo tenías abierto).' : 'En Hoy en el estudio el cobro va a figurar como facturado (tocá Actualizar en la solapa Honorarios).') + '</div>'); }
       })
       .withFailureHandler(function (e) { $('btnEmitir').disabled = false; cargando(false); mostrarError(e.message || String(e)); })
       .emitirComprobante(datos);
@@ -1252,9 +1275,10 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   // ---------- factura de honorarios abierta desde el panel Hoy en el estudio ----------
   // El panel abre la app con ?hon=1&cuit=...&nombre=...&importe=...&concepto=...&medio=...&pv=10
   var HON_EDITANDO = null;
-  function desdeHonorarios() {
-    return; // en la app del celular las facturas de honorarios y alquileres se siguen abriendo desde la app web de la planilla
-    google.script.url.getLocation(function (loc) {
+  /** Prepara la factura con los datos de un alquiler (o de honorarios): q = { alq, pv, cuit, nombre, importe, concepto, leyenda, desde, hasta, vto, ref }. */
+  function desdeHonorarios(qDirecto) {
+    if (!qDirecto) return;
+    (function (cb) { cb({ parameter: qDirecto }); })(function (loc) {
       var q = (loc && loc.parameter) || {};
       if (!q.hon && !q.alq) return;
       var alq = !!q.alq;   // factura de alquiler abierta desde el Panel de alquileres (?alq=1&...&desde=&hasta=&vto=&ref=)
@@ -1287,6 +1311,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
         if (q.hasta) $('servHasta').value = q.hasta;
         if (q.vto) $('vtoPago').value = q.vto;
         SERV_AUTO = false;
+        if (q.leyenda) { $('leyenda').value = q.leyenda; $('leyenda').dataset.editada = '1'; }
       }
       pintarItems(); actualizar();
       // Aviso si ya hay una factura igual (por si se recarga la página)
