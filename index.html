@@ -1348,7 +1348,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     $('btnMpActivar').textContent = mp.activo ? 'Apagar revisión automática' : 'Activar revisión automática';
     $('bloqueMpAlic').classList.toggle('oculto', c.CONDICION_IVA !== 'RI');
     $('mpPendientes').innerHTML = '<h2>Pendientes (' + n + ')</h2>' + (mp.pendientes.length ? mp.pendientes.map(function (x) {
-      return '<div class="cobro" id="cobro-' + x.id + '"><div class="t"><span>' + money(x.monto) + '</span><span class="estado">' + esc(x.medio || 'MP') + '</span></div>' +
+      return '<div class="cobro" id="cobro-' + x.id + '"><div class="t"><span>' + money(x.monto) + '</span><span class="estado">' + (x.estado === 'HONORARIOS' ? 'Honorarios · ' : '') + esc(x.medio || 'MP') + '</span></div>' +
         '<div class="s">' + esc(x.fecha) + ' · ' + esc(x.pagador) + (x.doc ? ' · ' + esc(x.doc) : '') +
         (x.estado === 'ERROR' && !MP_HECHOS[x.id] ? '<br><span style="color:var(--rojo)">Error: ' + esc(x.detalle) + '</span>' : '') +
         (x.estado === 'FACTURANDO' && !MP_ENCURSO[x.id] && !MP_HECHOS[x.id] ? '<br><b>Se estaba facturando: revisá Emitidas</b>' : '') + '</div>' +
@@ -1388,9 +1388,26 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   try { MP_ULT_PV = localStorage.getItem(K('facturador_mp_pv')) || ''; } catch (e) {}
   function actividadPorPv(pv) { return actividades().filter(function (a) { return a.pv === Number(pv); })[0]; }
   /** Panel para elegir actividad y cliente antes de facturar un cobro. */
+  /** Punto de venta de honorarios: el que se usó para honorarios, o la actividad que se llama "Honorarios". */
+  function pvHonorarios() {
+    var hp = ESTADO.mp && ESTADO.mp.honPv;
+    if (hp && actividadPorPv(hp)) return String(hp);
+    var a = actividades().filter(function (x) { return /honorar/i.test(x.nombre || ''); })[0];
+    return a ? String(a.pv) : '';
+  }
+  /** Cliente guardado que coincide con el CUIT/DNI del que pagó (el DNI puede estar dentro del CUIT). */
+  function clienteDelPagador(x) {
+    var d = String(x.doc || '').replace(/\D/g, ''); if (!d) return -1;
+    var dni = String(Number(d.length === 11 ? d.slice(2, 10) : d));
+    for (var i = 0; i < ESTADO.clientes.length; i++) {
+      var c = String(ESTADO.clientes[i].docNro || '').replace(/\D/g, '');
+      if (c === d || (c.length === 11 && String(Number(c.slice(2, 10))) === dni) || String(Number(c)) === dni) return i;
+    }
+    return -1;
+  }
   function panelCobro(x) {
     var acts = actividades();
-    var pvDef = MP_ULT_PV && actividadPorPv(MP_ULT_PV) ? MP_ULT_PV : String(ESTADO.config.MP_PV || (acts[0] && acts[0].pv) || '');
+    var pvDef = (x.estado === 'HONORARIOS' && pvHonorarios()) || (MP_ULT_PV && actividadPorPv(MP_ULT_PV) ? MP_ULT_PV : String(ESTADO.config.MP_PV || (acts[0] && acts[0].pv) || ''));
     var h = '<div style="width:100%">';
     if (acts.length > 1) {
       h += '<label style="margin-top:0">Actividad</label><select class="pf-act">' + acts.map(function (a) {
@@ -1405,13 +1422,17 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     var selAct = el.querySelector('.pf-act'), pv = selAct ? selAct.value : String(ESTADO.config.MP_PV || (actividades()[0] || {}).pv || '');
     var act = actividadPorPv(pv) || {}, servicios = act.concepto === 2;
     var dni = /^DNI \d{7,8}$/.test(x.doc) ? x.doc.slice(4) : '';
+    var cuitPag = /^CUIT \d{11}$/.test(x.doc) ? x.doc.slice(5) : '';
+    var guardado = clienteDelPagador(x);
     var o = servicios ? '<option value="">— Elegí el cliente —</option>' : '';
     o += '<option value="CF">Consumidor final</option>';
     if (dni) o += '<option value="PAG">' + esc(x.pagador) + ' (DNI ' + dni + ')</option>';
     o += ESTADO.clientes.map(function (c, i) { return '<option value="' + i + '">' + esc(c.nombre) + ' (' + esc(c.docNro) + ')</option>'; }).join('');
+    if (cuitPag && guardado < 0) o += '<option value="ARCA">' + esc(x.pagador) + ' (CUIT ' + cuitPag + ') · buscar en ARCA…</option>';
     o += '<option value="NUEVO">+ Cliente nuevo…</option>';
     var cli = el.querySelector('.pf-cli'); cli.innerHTML = o;
-    if (!servicios) cli.value = dni ? 'PAG' : 'CF';
+    if (guardado >= 0) cli.value = String(guardado);
+    else if (!servicios) cli.value = dni ? 'PAG' : 'CF';
   }
   function abrirPanelCobro(id) {
     MP_PANEL = id; pintarMp();
@@ -1419,7 +1440,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     llenarClientesPanel(el, x);
     var selAct = el.querySelector('.pf-act');
     if (selAct) selAct.onchange = function () { llenarClientesPanel(el, x); };
-    el.querySelector('.pf-cli').onchange = function () { if (this.value === 'NUEVO') { MP_PANEL = null; mpEditar(id, selAct ? selAct.value : null); } };
+    el.querySelector('.pf-cli').onchange = function () { if (this.value === 'NUEVO' || this.value === 'ARCA') { MP_PANEL = null; mpEditar(id, selAct ? selAct.value : null); } };
     el.querySelector('.pf-no').onclick = function () { MP_PANEL = null; pintarMp(); };
     el.querySelector('.pf-ok').onclick = function () {
       var v = el.querySelector('.pf-cli').value;
@@ -1463,14 +1484,18 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     var x = cobroPorId(id);
     MP_EDITANDO = id;
     irA('facturar');
-    var pvE = pv || ESTADO.config.MP_PV;
+    var esHon = x.estado === 'HONORARIOS';
+    var pvE = pv || (esHon && pvHonorarios()) || ESTADO.config.MP_PV;
     if (pvE && $('actividad').querySelector('option[value="' + pvE + '"]')) { $('actividad').value = String(pvE); $('actividad').onchange(); }
     LETRA_SEL = 'B'; setClase('F', esRI() ? 'B' : null);
     $('condVenta').value = 'Mercado Pago';
     var dni = /^DNI \d{7,8}$/.test(x.doc) ? x.doc.slice(4) : '';
     limpiarCliente();
-    if (dni) cargarCliente({ docTipo: 96, docNro: dni, nombre: x.pagador, condIva: 5 });
-    ITEMS = [{ descripcion: (actividadActual() || {}).articulo || ESTADO.config.MP_DESCRIPCION || 'Venta', cantidad: '1', precio: String(x.monto).replace('.', ','), alicuota: ESTADO.config.MP_ALICUOTA || '21' }];
+    var gi = clienteDelPagador(x), cuitPag = /^CUIT \d{11}$/.test(x.doc) ? x.doc.slice(5) : '';
+    if (gi >= 0) cargarCliente(ESTADO.clientes[gi]);
+    else if (cuitPag) { plegarCliente(false); cargarCliente({ docTipo: 80, docNro: cuitPag, nombre: x.pagador, condIva: 6 }); if (!$('btnBuscarCuit').classList.contains('oculto')) $('btnBuscarCuit').click(); }
+    else if (dni) cargarCliente({ docTipo: 96, docNro: dni, nombre: x.pagador, condIva: 5 });
+    ITEMS = [{ descripcion: (actividadActual() || {}).articulo || (esHon ? 'Honorarios profesionales' : '') || ESTADO.config.MP_DESCRIPCION || 'Venta', cantidad: '1', precio: String(x.monto).replace('.', ','), alicuota: ESTADO.config.MP_ALICUOTA || '21' }];
     $('conIva').checked = true; $('conIva').dataset.tocado = '1';
     pintarItems(); actualizar();
     $('resultado').innerHTML = '<div class="card">Cobro de Mercado Pago de ' + money(x.monto) + ' (' + esc(x.pagador) + '). Corregí lo que haga falta y emití: el cobro queda marcado como facturado.</div>';
