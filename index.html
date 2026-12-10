@@ -542,12 +542,19 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   function leerMemoria() { try { return JSON.parse(localStorage.getItem(CLAVE_MEMORIA) || 'null'); } catch (x) { return null; } }
   var ALQ = [];
   function cargarAlquileres() {
-    llamar('alquileresPendientes', []).then(function (r) { ALQ = (r && r.items) || []; pintarAlquileres(r && r.mes); }, function () {});
+    llamar('alquileresPendientes', []).then(function (r) { ALQ = (r && r.items) || []; pintarAlquileres(r && r.mes, r && r.aviso); }, function (e) {
+      var m = String((e && e.message) || e);
+      if (/NO_VINCULADO/.test(m)) return;
+      var el = $('alqPend'); el.classList.remove('oculto');
+      el.innerHTML = '<h2>Alquileres para facturar</h2><div class="muted">' + (/no está disponible|desconocida/.test(m)
+        ? 'El facturador todavía tiene la versión anterior: pegá el Codigo.gs 1.34 y hacé "Nueva versión" en la implementación App celular.'
+        : 'No se pudieron leer los alquileres: ' + esc(m)) + '</div>';
+    });
   }
-  function pintarAlquileres(mes) {
+  function pintarAlquileres(mes, aviso) {
     var el = $('alqPend');
-    el.classList.toggle('oculto', !ALQ.length);
-    if (!ALQ.length) { el.innerHTML = ''; return; }
+    el.classList.toggle('oculto', !ALQ.length && !aviso);
+    if (!ALQ.length) { el.innerHTML = aviso ? '<h2>Alquileres para facturar</h2><div class="muted">' + esc(aviso) + '</div>' : ''; return; }
     el.innerHTML = '<h2>Alquileres para facturar' + (mes ? ' · ' + esc(mes) : '') + '</h2>' + ALQ.map(function (a, i) {
       return '<div class="e"><div class="t"><span>' + esc(a.nombre) + '</span><span>' + (a.importe ? money(a.importe) : 'Falta importe') + '</span></div>' +
         '<div class="s">' + esc(a.inmueble) + ' · ' + esc(a.periodo) + ' · vence ' + esc(a.vto.split('-').reverse().join('/')) + '</div>' +
