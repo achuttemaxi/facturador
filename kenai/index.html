@@ -406,7 +406,8 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
 
 <script>
   var ESTADO = null, CLASE = 'F', ITEMS = [];
-  var ALIC = ['21', '10.5', '27', '5', '2.5', '0'];
+  var ALIC = ['10.5', '21', '27', '5', '2.5', '0'];
+  var ALIC_DEF = '10.5'; // Granja Kenai: alícuota por defecto 10,5 %
   var RECEPTORES_A = [1, 6, 13, 16];
   var $ = function (id) { return document.getElementById(id); };
 
@@ -761,9 +762,9 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   function itemsPorDefecto() {
     var act = actividadActual();
     var nombre = act && act.articulo ? act.articulo : (ESTADO && ESTADO.config.ART_DEFECTO ? String(ESTADO.config.ART_DEFECTO).trim() : '');
-    if (!nombre) return [{ descripcion: '', cantidad: '1', precio: '', alicuota: '21', _auto: true }];
+    if (!nombre) return [{ descripcion: '', cantidad: '1', precio: '', alicuota: ALIC_DEF, _auto: true }];
     var a = buscarArticulo(nombre);
-    return [{ descripcion: a ? a.descripcion : nombre, cantidad: '1', precio: a ? String(a.precio).replace('.', ',') : '', alicuota: a ? a.alicuota : '21', _auto: true }];
+    return [{ descripcion: a ? a.descripcion : nombre, cantidad: '1', precio: a ? String(a.precio).replace('.', ',') : '', alicuota: a ? a.alicuota : ALIC_DEF, _auto: true }];
   }
   function plegarCliente(plegar) {
     $('cliCuerpo').classList.toggle('oculto', plegar);
@@ -927,11 +928,11 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
     document.body.appendChild(t); setTimeout(function () { t.remove(); }, msg.indexOf('autorizada') >= 0 ? 3500 : 2200);
   }
-  $('btnItem').onclick = function () { ITEMS.push({ descripcion: '', cantidad: '1', precio: '', alicuota: '21' }); pintarItems(); actualizar(); };
+  $('btnItem').onclick = function () { ITEMS.push({ descripcion: '', cantidad: '1', precio: '', alicuota: ALIC_DEF }); pintarItems(); actualizar(); };
   $('conIva').onchange = actualizar;
 
   function calcular(letra) {
-    var lineas = ITEMS.map(function (it) { return { alicuota: String(it.alicuota || '21'), subtotal: r2((num(it.cantidad) || 1) * num(it.precio)) }; });
+    var lineas = ITEMS.map(function (it) { return { alicuota: String(it.alicuota || ALIC_DEF), subtotal: r2((num(it.cantidad) || 1) * num(it.precio)) }; });
     if (letra === 'C') { var t = r2(lineas.reduce(function (s, l) { return s + l.subtotal; }, 0)); return { neto: t, iva: 0, total: t, alic: [] }; }
     var g = {}; lineas.forEach(function (l) { g[l.alicuota] = r2((g[l.alicuota] || 0) + l.subtotal); });
     var conIva = $('conIva').checked, neto = 0, iva = 0, alic = [];
@@ -1278,7 +1279,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     var opt = Array.prototype.find.call($('asociado').options, function (o) { return o.value && JSON.parse(o.value).comprobante === e.comprobante; });
     if (opt) $('asociado').value = opt.value;
     $('concepto').value = String(d.concepto); $('concepto').onchange();
-    ITEMS = d.items.map(function (it) { return { descripcion: it.descripcion, cantidad: String(it.cantidad), precio: String(it.precio), alicuota: String(it.alicuota || '21') }; });
+    ITEMS = d.items.map(function (it) { return { descripcion: it.descripcion, cantidad: String(it.cantidad), precio: String(it.precio), alicuota: String(it.alicuota || ALIC_DEF) }; });
     $('conIva').checked = !!d.preciosConIva; $('conIva').dataset.tocado = '1';
     pintarItems(); actualizar();
     $('resultado').innerHTML = '<div class="card">Se copiaron los datos de ' + esc(e.comprobante) + '. Si la nota es parcial, corregí los importes antes de emitir.</div>';
@@ -1315,7 +1316,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
       } else if (q.nombre) { $('buscaCli').value = q.nombre; filtrarClientes(); }
       var oMedio = Array.prototype.filter.call($('condVenta').options, function (x) { return x.text === q.medio; })[0];
       if (oMedio) $('condVenta').value = oMedio.value;
-      ITEMS = [{ descripcion: q.concepto || (alq ? 'Alquiler' : 'Honorarios profesionales'), cantidad: '1', precio: String(importe).replace('.', ','), alicuota: '21' }];
+      ITEMS = [{ descripcion: q.concepto || (alq ? 'Alquiler' : 'Honorarios profesionales'), cantidad: '1', precio: String(importe).replace('.', ','), alicuota: ALIC_DEF }];
       $('conIva').checked = true; $('conIva').dataset.tocado = '1';
       if (alq) {   // alquiler: servicios, con el período del mes y el vencimiento del pago
         $('concepto').value = '2'; $('concepto').onchange();
@@ -1500,7 +1501,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
     if (gi >= 0) cargarCliente(ESTADO.clientes[gi]);
     else if (cuitPag) { plegarCliente(false); cargarCliente({ docTipo: 80, docNro: cuitPag, nombre: x.pagador, condIva: 6 }); if (!$('btnBuscarCuit').classList.contains('oculto')) $('btnBuscarCuit').click(); }
     else if (dni) cargarCliente({ docTipo: 96, docNro: dni, nombre: x.pagador, condIva: 5 });
-    ITEMS = [{ descripcion: (actividadActual() || {}).articulo || (esHon ? 'Honorarios profesionales' : '') || ESTADO.config.MP_DESCRIPCION || 'Venta', cantidad: '1', precio: String(x.monto).replace('.', ','), alicuota: ESTADO.config.MP_ALICUOTA || '21' }];
+    ITEMS = [{ descripcion: (actividadActual() || {}).articulo || (esHon ? 'Honorarios profesionales' : '') || ESTADO.config.MP_DESCRIPCION || 'Venta', cantidad: '1', precio: String(x.monto).replace('.', ','), alicuota: ESTADO.config.MP_ALICUOTA || ALIC_DEF }];
     $('conIva').checked = true; $('conIva').dataset.tocado = '1';
     pintarItems(); actualizar();
     $('resultado').innerHTML = '<div class="card">Cobro de Mercado Pago de ' + money(x.monto) + ' (' + esc(x.pagador) + '). Corregí lo que haga falta y emití: el cobro queda marcado como facturado.</div>';
