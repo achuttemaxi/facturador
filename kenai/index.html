@@ -414,7 +414,7 @@ main > section#tab-facturar > .card:last-child .btn { width:auto; margin:0; padd
   // ---------- conexión con el facturador (app del celular) ----------
   // Varios facturadores en el mismo teléfono: CUENTAS = [{ url, llave, nombre }], ACTUAL = índice
   // App exclusiva de Granja Kenai: solo se conecta con su facturador.
-  var URL_FIJA = ''; // se completa con la dirección de la implementación "App celular" del facturador de Ferrante
+  var URL_FIJA = 'https://script.google.com/macros/s/AKfycbzdfDXprWPZi1CC1ZhYvYduPvYHyF2OSACUtfJZEn-_eLPi9hA9GcXPHN0pXRp6Xb_4/exec'; // se completa con la dirección de la implementación "App celular" del facturador de Ferrante
   var CUENTAS = [], ACTUAL = 0;
   try {
     var g = JSON.parse(localStorage.getItem('kenai_app') || '{}') || {};
